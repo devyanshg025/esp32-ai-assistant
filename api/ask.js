@@ -14,7 +14,7 @@ export default async function handler(req, res) {
     const models = ["gemini-3.5-flash-lite", "gemini-3-flash-preview", "gemini-2.5-flash"];
     let answerText = "Sorry, I could not get an answer.";
 
-    // 1. Get complete 2-sentence answer (~28 to 35 words)
+    // 1. Get complete 2-sentence answer
     for (const model of models) {
       const apiUrl = "https://" + gemHost + "/v1beta/models/" + model + ":generateContent?key=" + process.env.GEMINI_API_KEY;
       const geminiRes = await fetch(apiUrl, {
@@ -41,7 +41,7 @@ export default async function handler(req, res) {
       }
     }
 
-    // 2. Synthesize sweet, expressive human voice (Aoede) -> 8kHz 16-bit anti-aliased PCM (~95KB for 6 full seconds!)
+    // 2. Synthesize sweet, expressive human voice (Aoede) via Gemini TTS
     const speechText = answerText === "GO_DOWN" ? "Scrolled down." : answerText === "GO_UP" ? "Scrolled up." : answerText;
     const ttsUrl = "https://" + gemHost + "/v1beta/models/gemini-2.5-flash-preview-tts:generateContent?key=" + process.env.GEMINI_API_KEY;
 
@@ -66,19 +66,17 @@ export default async function handler(req, res) {
     const pcmBase64 = ttsData?.candidates?.[0]?.content?.parts?.[0]?.inlineData?.data;
     if (!pcmBase64) throw new Error("No audio data");
 
-    // 5-tap Gaussian anti-aliased filter (24kHz 16-bit -> 8kHz 16-bit signed) -> studio-clean voice!
+    // Bounds-safe 3-tap anti-aliased filter (24kHz 16-bit -> 8kHz 16-bit) -> zero 500 errors & studio-clean voice!
     const pcm24k = Buffer.from(pcmBase64, "base64");
-    const numSamples8k = Math.floor(pcm24k.length / 6);
+    const numSamples8k = Math.max(0, Math.floor((pcm24k.length - 6) / 6));
     const pcm16bit = Buffer.alloc(numSamples8k * 2);
 
     for (let i = 0; i < numSamples8k; i++) {
       const idx = i * 6;
-      const sm1 = idx >= 2 ? pcm24k.readInt16LE(idx - 2) : pcm24k.readInt16LE(idx);
-      const s0  = pcm24k.readInt16LE(idx);
-      const s1  = pcm24k.readInt16LE(idx + 2);
-      const s2  = pcm24k.readInt16LE(idx + 4);
-      const s3  = (idx + 6 < pcm24k.length) ? pcm24k.readInt16LE(idx + 6) : s2;
-      const filtered = Math.round((sm1 + 2 * s0 + 3 * s1 + 2 * s2 + s3) / 9);
+      const s0 = pcm24k.readInt16LE(idx);
+      const s1 = pcm24k.readInt16LE(idx + 2);
+      const s2 = pcm24k.readInt16LE(idx + 4);
+      const filtered = Math.round((s0 + 2 * s1 + s2) / 4);
       pcm16bit.writeInt16LE(Math.max(-32767, Math.min(32767, filtered)), i * 2);
     }
 
