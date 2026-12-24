@@ -3,7 +3,7 @@ import { MPEGDecoder } from "mpg123-decoder";
 export const maxDuration = 60;
 export const config = { api: { bodyParser: false } };
 
-// Standard G.711 u-Law encoder (16-bit clarity in 1 byte per sample -> 2x longer speech in RAM!)
+// Standard G.711 u-Law encoder (14-bit studio clarity in 1 byte per sample)
 function linearToMuLaw(sample) {
   const BIAS = 0x84;
   const CLIP = 32635;
@@ -30,7 +30,7 @@ export default async function handler(req, res) {
     const models = ["gemini-3.5-flash-lite", "gemini-3-flash-preview", "gemini-2.5-flash"];
     let answerText = "Sorry, I could not get an answer.";
 
-    // 1. Get complete 2-to-3 sentence answer from Gemini
+    // 1. Get complete 2-sentence answer (maxOutputTokens: 1000 prevents mid-sentence cutoffs!)
     for (const model of models) {
       const apiUrl = "https://" + gemHost + "/v1beta/models/" + model + ":generateContent?key=" + process.env.GEMINI_API_KEY;
       const geminiRes = await fetch(apiUrl, {
@@ -42,11 +42,11 @@ export default async function handler(req, res) {
         body: JSON.stringify({
           contents: [{
             parts: [
-              { text: "Listen to the user audio question and directly answer it. Do NOT repeat the question. If they say scroll down or go down, reply ONLY GO_DOWN. If they say scroll up or go up, reply ONLY GO_UP. Otherwise give a clear, informative 2 to 3 sentence answer (around 30 to 40 words), plain English text only without markdown or emojis." },
+              { text: "Listen to the user audio question and directly answer it. Do NOT repeat the question. If they say scroll down or go down, reply ONLY GO_DOWN. If they say scroll up or go up, reply ONLY GO_UP. Otherwise give a clear, complete 2 sentence answer (around 25 to 32 words), plain English text only without markdown or emojis." },
               { inline_data: { mime_type: "audio/wav", data: base64Audio } }
             ]
           }],
-          generationConfig: { maxOutputTokens: 350, thinkingConfig: { thinkingLevel: "minimal" } }
+          generationConfig: { maxOutputTokens: 1000 }
         })
       });
 
@@ -78,7 +78,6 @@ export default async function handler(req, res) {
           const { channelData, sampleRate } = decoder.decode(mp3Bytes);
           if (channelData && channelData[0] && channelData[0].length > 0) {
             const floatMono = channelData[0];
-            // Anti-aliased resampling to 12000Hz (MAX98357A locks cleanly at 12kHz!)
             const step = sampleRate / 12000;
             const outCount = Math.floor((floatMono.length - 2) / step);
             const uBuf = Buffer.alloc(outCount);
