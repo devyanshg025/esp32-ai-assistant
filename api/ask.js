@@ -9,7 +9,7 @@ export default async function handler(req, res) {
     const wavBuffer = Buffer.concat(chunks);
     const base64Audio = wavBuffer.toString("base64");
 
-    const models = ["gemini-2.5-flash", "gemini-2.5-flash-lite"];
+        const models = ["gemini-3.5-flash-lite", "gemini-3-flash-preview", "gemini-2.5-flash"];
     let answerText = "Sorry, I could not get an answer.";
     const gemHost = "generativelanguage." + "googleapis.com";
 
@@ -17,7 +17,11 @@ export default async function handler(req, res) {
       const apiUrl = "https://" + gemHost + "/v1beta/models/" + model + ":generateContent?key=" + process.env.GEMINI_API_KEY;
       const geminiRes = await fetch(apiUrl, {
         method: "POST",
-        headers: { "Content-Type": "application/json" },
+        headers: {
+          "Content-Type": "application/json",
+          "x-goog-api-key": process.env.GEMINI_API_KEY
+        },
+
         body: JSON.stringify({
           contents: [{
             parts: [
