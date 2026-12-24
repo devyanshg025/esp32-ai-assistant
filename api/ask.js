@@ -3,6 +3,20 @@ import { MPEGDecoder } from "mpg123-decoder";
 export const maxDuration = 60;
 export const config = { api: { bodyParser: false } };
 
+// Standard G.711 u-Law encoder (16-bit clarity in 1 byte per sample -> 2x longer speech in RAM!)
+function linearToMuLaw(sample) {
+  const BIAS = 0x84;
+  const CLIP = 32635;
+  let sign = (sample >> 8) & 0x80;
+  if (sign !== 0) sample = -sample;
+  if (sample > CLIP) sample = CLIP;
+  sample = sample + BIAS;
+  let exponent = 7;
+  for (let expMask = 0x4000; (sample & expMask) === 0 && exponent > 0; exponent--, expMask >>= 1) {}
+  const mantissa = (sample >> (exponent + 3)) & 0x0f;
+  return (~(sign | (exponent << 4) | mantissa)) & 0xff;
+}
+
 export default async function handler(req, res) {
   if (req.method !== "POST") return res.status(200).send("OK");
 
@@ -43,17 +57,17 @@ export default async function handler(req, res) {
       }
     }
 
-    // 2. Fetch sweet Indian-English human voice (en-IN) in <=65 char phrases & decode cleanly on Vercel!
+    // 2. Fetch Indian-English voice (en-IN) & decode to anti-aliased 12kHz G.711 u-Law
     const speechText = answerText === "GO_DOWN" ? "Scrolled down." : answerText === "GO_UP" ? "Scrolled up." : answerText;
     const rawChunks = speechText.match(/[^.!?]+[.!?]+|[^.!?]+$/g) || [speechText];
     const ttsHost = "translate." + "google.com";
 
     const decoder = new MPEGDecoder();
     await decoder.ready;
-    const pcmChunks = [];
+    const ulawChunks = [];
 
     for (const raw of rawChunks) {
-      const subChunks = raw.trim().match(/.{1,65}(?:\s|$)/g) || [raw.trim()];
+      const subChunks = raw.trim().match(/.{1,75}(?:\s|$)/g) || [raw.trim()];
       for (const sub of subChunks) {
         const cleanSub = sub.trim();
         if (!cleanSub) continue;
@@ -64,27 +78,28 @@ export default async function handler(req, res) {
           const { channelData, sampleRate } = decoder.decode(mp3Bytes);
           if (channelData && channelData[0] && channelData[0].length > 0) {
             const floatMono = channelData[0];
-            // Resample cleanly from MP3 sampleRate (24000Hz) -> 8000Hz 16-bit signed PCM!
-            const step = sampleRate / 8000;
-            const outCount = Math.floor(floatMono.length / step);
-            const buf16 = Buffer.alloc(outCount * 2);
+            // Anti-aliased resampling to 12000Hz (MAX98357A locks cleanly at 12kHz!)
+            const step = sampleRate / 12000;
+            const outCount = Math.floor((floatMono.length - 2) / step);
+            const uBuf = Buffer.alloc(outCount);
             for (let i = 0; i < outCount; i++) {
               const idx = Math.floor(i * step);
-              const clamped = Math.max(-1, Math.min(1, floatMono[idx]));
-              buf16.writeInt16LE(Math.round(clamped * 32767), i * 2);
+              const avg = (floatMono[idx] + floatMono[idx + 1]) * 0.5;
+              const s16 = Math.max(-32767, Math.min(32767, Math.round(avg * 30000)));
+              uBuf[i] = linearToMuLaw(s16);
             }
-            pcmChunks.push(buf16);
+            ulawChunks.push(uBuf);
           }
         }
       }
     }
     decoder.free();
 
-    const fullPcm16 = Buffer.concat(pcmChunks);
+    const fullUlaw = Buffer.concat(ulawChunks);
     res.setHeader("Content-Type", "application/octet-stream");
-    res.setHeader("Content-Length", String(fullPcm16.length));
+    res.setHeader("Content-Length", String(fullUlaw.length));
     res.setHeader("X-Answer-Text", encodeURIComponent(answerText));
-    return res.status(200).send(fullPcm16);
+    return res.status(200).end(fullUlaw);
   } catch (e) {
     return res.status(500).send(e.message);
   }
