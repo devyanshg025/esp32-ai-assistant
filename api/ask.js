@@ -1,4 +1,6 @@
+export const maxDuration = 60;
 export const config = { api: { bodyParser: false } };
+
 
 export default async function handler(req, res) {
   if (req.method !== "POST") return res.status(200).send("OK");
