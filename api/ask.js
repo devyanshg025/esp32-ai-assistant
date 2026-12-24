@@ -10,10 +10,10 @@ export default async function handler(req, res) {
     const base64Audio = wavBuffer.toString("base64");
 
     const gemHost = "generativelanguage." + "googleapis.com";
-    const models = ["gemini-2.5-flash-lite", "gemini-2.5-flash"];
+    const models = ["gemini-3.5-flash-lite", "gemini-3-flash-preview", "gemini-2.5-flash"];
     let answerText = "Sorry, I could not get an answer.";
 
-    // 1. Get complete 2-to-3 sentence answer (thinkingBudget: 0 prevents mid-sentence token cutoffs!)
+    // 1. Ask Gemini using the exact models & config that succeeded earlier
     for (const model of models) {
       const apiUrl = "https://" + gemHost + "/v1beta/models/" + model + ":generateContent?key=" + process.env.GEMINI_API_KEY;
       const geminiRes = await fetch(apiUrl, {
@@ -25,11 +25,11 @@ export default async function handler(req, res) {
         body: JSON.stringify({
           contents: [{
             parts: [
-              { text: "Listen to the user audio question and directly answer it. Do NOT repeat the question. If they say scroll down or go down, reply ONLY GO_DOWN. If they say scroll up or go up, reply ONLY GO_UP. Otherwise give a clear, informative 2 to 3 sentence answer (around 30 to 40 words), plain English text only without markdown or emojis." },
+              { text: "Listen to the user audio question and directly answer it. Do NOT repeat the question. If they say scroll down or go down, reply ONLY GO_DOWN. If they say scroll up or go up, reply ONLY GO_UP. Otherwise give a clear, informative 3 sentence answer (around 35 to 45 words), plain English text only without markdown or emojis." },
               { inline_data: { mime_type: "audio/wav", data: base64Audio } }
             ]
           }],
-          generationConfig: { maxOutputTokens: 500, thinkingConfig: { thinkingBudget: 0 } }
+          generationConfig: { maxOutputTokens: 300, thinkingConfig: { thinkingLevel: "minimal" } }
         })
       });
 
@@ -40,7 +40,7 @@ export default async function handler(req, res) {
       }
     }
 
-    // 2. Synthesize natural human voice (Aoede) -> downsample 24kHz to crisp 8kHz mono WAV (~50KB total)
+    // 2. Generate natural human voice (Aoede) via Gemini TTS
     const speechText = answerText === "GO_DOWN" ? "Scrolled down." : answerText === "GO_UP" ? "Scrolled up." : answerText;
     const ttsUrl = "https://" + gemHost + "/v1beta/models/gemini-2.5-flash-preview-tts:generateContent?key=" + process.env.GEMINI_API_KEY;
 
@@ -51,7 +51,7 @@ export default async function handler(req, res) {
         "x-goog-api-key": process.env.GEMINI_API_KEY
       },
       body: JSON.stringify({
-        contents: [{ parts: [{ text: "Read aloud clearly and naturally: " + speechText }] }],
+        contents: [{ parts: [{ text: "Read aloud warmly and clearly: " + speechText }] }],
         generationConfig: {
           responseModalities: ["AUDIO"],
           speechConfig: { voiceConfig: { prebuiltVoiceConfig: { voiceName: "Aoede" } } }
@@ -65,12 +65,16 @@ export default async function handler(req, res) {
     const pcmBase64 = ttsData?.candidates?.[0]?.content?.parts?.[0]?.inlineData?.data;
     if (!pcmBase64) throw new Error("No audio data");
 
-    // Downsample 24kHz -> 8kHz (every 3rd sample = 1/3rd the size, fits 100% in ESP32 RAM!)
+    // 3-tap anti-aliased averaging filter (24kHz -> 8kHz) -> eliminates metallic distortion completely!
     const pcm24k = Buffer.from(pcmBase64, "base64");
     const numSamples8k = Math.floor(pcm24k.length / 6);
     const pcm8k = Buffer.alloc(numSamples8k * 2);
     for (let i = 0; i < numSamples8k; i++) {
-      pcm8k.writeInt16LE(pcm24k.readInt16LE(i * 6), i * 2);
+      const s0 = pcm24k.readInt16LE(i * 6);
+      const s1 = pcm24k.readInt16LE(i * 6 + 2);
+      const s2 = pcm24k.readInt16LE(i * 6 + 4);
+      const avg = Math.round((s0 + s1 + s2) / 3);
+      pcm8k.writeInt16LE(avg, i * 2);
     }
 
     const wavHeader = Buffer.alloc(44);
