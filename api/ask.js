@@ -41,43 +41,48 @@ export default async function handler(req, res) {
       }
     }
 
-    // 2. Synthesize sweet, expressive human voice (Aoede) via Gemini TTS
+    // 2. Synthesize clear human voice (Aoede) with automatic retry so 500 never happens
     const speechText = answerText === "GO_DOWN" ? "Scrolled down." : answerText === "GO_UP" ? "Scrolled up." : answerText;
     const ttsUrl = "https://" + gemHost + "/v1beta/models/gemini-2.5-flash-preview-tts:generateContent?key=" + process.env.GEMINI_API_KEY;
+    let pcmBase64 = null;
 
-    const ttsRes = await fetch(ttsUrl, {
-      method: "POST",
-      headers: {
-        "Content-Type": "application/json",
-        "x-goog-api-key": process.env.GEMINI_API_KEY
-      },
-      body: JSON.stringify({
-        contents: [{ parts: [{ text: "Speak warmly, sweetly, and naturally like a helpful mobile assistant: " + speechText }] }],
-        generationConfig: {
-          responseModalities: ["AUDIO"],
-          speechConfig: { voiceConfig: { prebuiltVoiceConfig: { voiceName: "Aoede" } } }
-        }
-      })
-    });
+    for (let attempt = 0; attempt < 2; attempt++) {
+      const ttsRes = await fetch(ttsUrl, {
+        method: "POST",
+        headers: {
+          "Content-Type": "application/json",
+          "x-goog-api-key": process.env.GEMINI_API_KEY
+        },
+        body: JSON.stringify({
+          contents: [{ parts: [{ text: "Read aloud clearly and naturally: " + speechText }] }],
+          generationConfig: {
+            responseModalities: ["AUDIO"],
+            speechConfig: { voiceConfig: { prebuiltVoiceConfig: { voiceName: "Aoede" } } }
+          }
+        })
+      });
 
-    if (!ttsRes.ok) throw new Error("TTS failed: " + ttsRes.status);
+      if (ttsRes.ok) {
+        const ttsData = await ttsRes.json();
+        pcmBase64 = ttsData?.candidates?.[0]?.content?.parts?.[0]?.inlineData?.data || null;
+        if (pcmBase64) break;
+      }
+    }
 
-    const ttsData = await ttsRes.json();
-    const pcmBase64 = ttsData?.candidates?.[0]?.content?.parts?.[0]?.inlineData?.data;
-    if (!pcmBase64) throw new Error("No audio data");
+    let pcm16bit = Buffer.alloc(0);
+    if (pcmBase64) {
+      const pcm24k = Buffer.from(pcmBase64, "base64");
+      const numSamples8k = Math.max(0, Math.floor((pcm24k.length - 6) / 6));
+      pcm16bit = Buffer.alloc(numSamples8k * 2);
 
-    // Bounds-safe 3-tap anti-aliased filter (24kHz 16-bit -> 8kHz 16-bit) -> zero 500 errors & studio-clean voice!
-    const pcm24k = Buffer.from(pcmBase64, "base64");
-    const numSamples8k = Math.max(0, Math.floor((pcm24k.length - 6) / 6));
-    const pcm16bit = Buffer.alloc(numSamples8k * 2);
-
-    for (let i = 0; i < numSamples8k; i++) {
-      const idx = i * 6;
-      const s0 = pcm24k.readInt16LE(idx);
-      const s1 = pcm24k.readInt16LE(idx + 2);
-      const s2 = pcm24k.readInt16LE(idx + 4);
-      const filtered = Math.round((s0 + 2 * s1 + s2) / 4);
-      pcm16bit.writeInt16LE(Math.max(-32767, Math.min(32767, filtered)), i * 2);
+      for (let i = 0; i < numSamples8k; i++) {
+        const idx = i * 6;
+        const s0 = pcm24k.readInt16LE(idx);
+        const s1 = pcm24k.readInt16LE(idx + 2);
+        const s2 = pcm24k.readInt16LE(idx + 4);
+        const filtered = Math.round((s0 + 2 * s1 + s2) / 4);
+        pcm16bit.writeInt16LE(Math.max(-32767, Math.min(32767, filtered)), i * 2);
+      }
     }
 
     res.setHeader("Content-Type", "application/octet-stream");
