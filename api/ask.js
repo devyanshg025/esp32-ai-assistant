@@ -27,7 +27,7 @@ export default async function handler(req, res) {
         body: JSON.stringify({
           contents: [{
             parts: [
-              { text: "Listen to the user audio question and directly answer it in 2 short, complete sentences (around 18 to 24 words total). Do NOT repeat the question. Plain English text only without markdown or emojis." },
+              { text: "Listen to the user audio question and directly answer it in 2 clear, complete sentences (under 135 characters total). Do NOT repeat the question. Plain English text only without markdown or emojis." },
               { inline_data: { mime_type: "audio/wav", data: base64Audio } }
             ]
           }],
@@ -46,7 +46,7 @@ export default async function handler(req, res) {
     }
 
     const ttsHost = "translate." + "google.com";
-    const ttsUrl = "https://" + ttsHost + "/translate_tts?ie=UTF-8&client=tw-ob&tl=en-IN&q=" + encodeURIComponent(answerText.slice(0, 165));
+    const ttsUrl = "https://" + ttsHost + "/translate_tts?ie=UTF-8&client=tw-ob&tl=en-IN&q=" + encodeURIComponent(answerText.slice(0, 155));
     const ttsRes = await fetch(ttsUrl, { headers: { "User-Agent": "Mozilla/5.0" } });
 
     let pcm16Buf = Buffer.alloc(0);
@@ -59,14 +59,14 @@ export default async function handler(req, res) {
 
       if (channelData && channelData[0] && channelData[0].length > 0) {
         const floatMono = channelData[0];
-        const targetRate = 11025;
+        const targetRate = 8000;
         const step = sampleRate / targetRate;
-        const outSamples = Math.floor((floatMono.length - 2) / step);
+        const outSamples = Math.floor((floatMono.length - 3) / step);
         pcm16Buf = Buffer.alloc(outSamples * 2);
 
         for (let i = 0; i < outSamples; i++) {
           const idx = Math.floor(i * step);
-          const avg = (floatMono[idx] + floatMono[idx + 1]) * 0.5;
+          const avg = (floatMono[idx] + floatMono[idx + 1] + floatMono[idx + 2]) / 3;
           const s16 = Math.max(-32767, Math.min(32767, Math.round(avg * 30000)));
           pcm16Buf.writeInt16LE(s16, i * 2);
         }
