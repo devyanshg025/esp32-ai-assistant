@@ -1,0 +1,6 @@
+{
+  "type": "module",
+  "dependencies": {
+    "mpg123-decoder": "^0.4.18"
+  }
+}
