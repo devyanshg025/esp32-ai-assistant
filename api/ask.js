@@ -25,8 +25,7 @@ export default async function handler(req, res) {
         body: JSON.stringify({
           contents: [{
             parts: [
-              { text: "Listen to the user audio question and directly answer it in 2 clear, informative sentences (around 22 to 28 words). Do NOT repeat the question. Plain English text only without markdown or emojis." },
-
+              { text: "Listen to the user audio question and directly answer it in 2 clear, complete sentences (under 155 characters total). Do NOT repeat the question. Plain English text only without markdown or emojis." },
               { inline_data: { mime_type: "audio/wav", data: base64Audio } }
             ]
           }],
@@ -44,17 +43,16 @@ export default async function handler(req, res) {
       }
     }
 
-    // Single unbroken MP3 request (zero concatenated ID3 headers -> 100% clean playback!)
-    const speechText = answerText === "GO_DOWN" ? "Scrolled down." : answerText === "GO_UP" ? "Scrolled up." : answerText;
+    // Single unbroken MP3 request (zero concatenated MP3 headers -> crystal-clear speech!)
     const ttsHost = "translate." + "google.com";
-    const ttsUrl = "https://" + ttsHost + "/translate_tts?ie=UTF-8&client=tw-ob&tl=en-IN&q=" + encodeURIComponent(speechText.slice(0, 150));
+    const ttsUrl = "https://" + ttsHost + "/translate_tts?ie=UTF-8&client=tw-ob&tl=en-IN&q=" + encodeURIComponent(answerText.slice(0, 165));
     const ttsRes = await fetch(ttsUrl, { headers: { "User-Agent": "Mozilla/5.0" } });
-    const mp3Buffer = ttsRes.ok ? Buffer.from(await ttsRes.arrayBuffer()) : Buffer.alloc(0);
+    const combinedMp3 = ttsRes.ok ? Buffer.from(await ttsRes.arrayBuffer()) : Buffer.alloc(0);
 
     res.setHeader("Content-Type", "audio/mpeg");
-    res.setHeader("Content-Length", String(mp3Buffer.length));
+    res.setHeader("Content-Length", String(combinedMp3.length));
     res.setHeader("X-Answer-Text", encodeURIComponent(answerText));
-    return res.status(200).end(mp3Buffer);
+    return res.status(200).end(combinedMp3);
   } catch (e) {
     return res.status(500).send(e.message);
   }
