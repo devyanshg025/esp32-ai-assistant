@@ -1,6 +1,7 @@
+
 {
   "type": "module",
   "dependencies": {
-    "mpg123-decoder": "^*"
+    "mpg123-decoder": "^1.0.3"
   }
 }
