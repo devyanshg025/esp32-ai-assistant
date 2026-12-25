@@ -25,7 +25,8 @@ export default async function handler(req, res) {
         body: JSON.stringify({
           contents: [{
             parts: [
-              { text: "Listen to the user audio question and directly answer it. Do NOT repeat the question. If they say scroll down or go down, reply ONLY GO_DOWN. If they say scroll up or go up, reply ONLY GO_UP. Otherwise give a clear, complete 2 sentence answer (under 140 characters total), plain English text only without markdown or emojis." },
+              { text: "Listen to the user audio question and directly answer it in 2 clear, informative sentences (around 22 to 28 words). Do NOT repeat the question. Plain English text only without markdown or emojis." },
+
               { inline_data: { mime_type: "audio/wav", data: base64Audio } }
             ]
           }],
