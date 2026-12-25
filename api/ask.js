@@ -25,12 +25,12 @@ export default async function handler(req, res) {
         body: JSON.stringify({
           contents: [{
             parts: [
-              { text: "Listen to the user audio question and directly answer it in 2 clear, complete sentences (under 155 characters total). Do NOT repeat the question. Plain English text only without markdown or emojis." },
+              { text: "Listen to the user audio question and directly answer it in 2 clear, complete sentences (around 20 to 26 words, under 155 characters). Do NOT repeat the question. Plain English text only without markdown or emojis." },
               { inline_data: { mime_type: "audio/wav", data: base64Audio } }
             ]
           }],
           generationConfig: {
-            maxOutputTokens: 350,
+            maxOutputTokens: 1000,
             thinkingConfig: { thinkingLevel: "minimal" }
           }
         })
@@ -43,7 +43,6 @@ export default async function handler(req, res) {
       }
     }
 
-    // Single unbroken MP3 request (zero concatenated MP3 headers -> crystal-clear speech!)
     const ttsHost = "translate." + "google.com";
     const ttsUrl = "https://" + ttsHost + "/translate_tts?ie=UTF-8&client=tw-ob&tl=en-IN&q=" + encodeURIComponent(answerText.slice(0, 165));
     const ttsRes = await fetch(ttsUrl, { headers: { "User-Agent": "Mozilla/5.0" } });
@@ -57,3 +56,4 @@ export default async function handler(req, res) {
     return res.status(500).send(e.message);
   }
 }
+
